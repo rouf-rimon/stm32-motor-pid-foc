@@ -1,0 +1,14 @@
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run host PID test
+        run: gcc -std=c11 -Wall -Wextra -I firmware/include tests/test_pid.c -lm -o /tmp/test_pid && /tmp/test_pid
