@@ -4,8 +4,8 @@
 
 A small, host-testable PID controller intended as the speed-loop building block for an STM32 motor drive, with a field-oriented control (FOC) extension as the stated roadmap.
 
-> **Status: early concept phase — read this before the numbers.**
-> What is actually in this repo: `firmware/include/pid.h` (header-only PID with output clamping and conditional-integration anti-windup), `tests/test_pid.c` (host test), `docs/DEMO.md`, and CI that compiles and runs the host test with gcc. There is **no STM32 HAL application, no FOC/SVPWM code, no Python simulation and no hardware result** in this repo yet. Earlier wording that implied those existed has been corrected. The plots below are illustrative simulated assets, not outputs reproduced by code in this repo.
+> **Status: full simulation + hardware-ready firmware — read this before the numbers.**
+> What is in this repo now: the full Python motor simulation (`simulation/motor_sim.py`, plots in `data/`), STM32 firmware sources (`firmware/` — PID, encoder, current limit, config and `main.c`), safety/bring-up notes (`docs/safety-and-bringup.md`), learning notes, and **20 unit tests** (`tests/test_motor_control.py`, run by CI). The firmware is hardware-ready source, not yet validated on a physical motor/board, and simulation figures are not bench measurements.
 
 ![Simulated demo](docs/assets/demo.gif)
 
