@@ -11,12 +11,10 @@ Thanks for your interest. This is a portfolio / learning project; issues and sma
 ## Local checks
 
 ```bash
-pip install numpy matplotlib pytest
-python sim/pid_simulation.py
-python -m pytest tests/ -q
+gcc -Wall -Wextra -I firmware/include tests/test_pid.c -o /tmp/test_pid && /tmp/test_pid
 ```
 
-CI runs the host tests on every push and pull request. Firmware / hardware changes should state clearly what was and was not tested on real hardware.
+CI runs the same host test on every push and pull request. Firmware / hardware changes should state clearly what was and was not tested on real hardware.
 
 ## Pull requests
 
