@@ -1,152 +1,84 @@
 # STM32 Motor Control — Cascaded PID + FOC Concept
 
-Industrial-style motor drive design: cascaded speed-PID / current-PI
-control of a DC motor on STM32 (HAL), with a field-oriented control
-(FOC) extension for BLDC/PMSM — Clarke/Park transforms, dual current
-loops, SVPWM — plus a Python simulation that mirrors the firmware
-algorithm-for-algorithm.
+[![CI](https://github.com/rouf-rimon/stm32-motor-pid-foc/actions/workflows/ci.yml/badge.svg)](https://github.com/rouf-rimon/stm32-motor-pid-foc/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/rouf-rimon/stm32-motor-pid-foc)](https://github.com/rouf-rimon/stm32-motor-pid-foc/releases) [![Licence: MIT](https://img.shields.io/badge/Licence-MIT-blue.svg)](LICENSE)
 
-> **Status: simulation + hardware-ready design phase.**
-> Firmware modules, simulation, auto-tuning study and tests are complete.
-> The pure-C control modules compile clean on host (`gcc -Wall -Wextra`);
-> `main.c` is written against STM32 HAL but **not yet compiled/flashed
-> on hardware**. Every number below is **simulated** and labelled as
-> such — no hardware performance is claimed. Bring-up plan:
-> [docs/safety-and-bringup.md](docs/safety-and-bringup.md).
+Industrial-style motor drive design: cascaded speed-PID / current-PI control of a DC motor on STM32 (HAL), with a field-oriented control (FOC) extension for BLDC/PMSM — Clarke/Park transforms, dual current loops, SVPWM — plus a Python simulation that mirrors the firmware algorithm-for-algorithm.
+
+> **Status: simulation + hardware-ready design phase.** Firmware modules, simulation, auto-tuning study and tests are complete. The pure-C control modules compile clean on host (`gcc -Wall -Wextra`); `main.c` is written against STM32 HAL but **not yet compiled/flashed on hardware**. Every number below is **simulated** and labelled as such — no hardware performance is claimed. Bring-up plan: [docs/safety-and-bringup.md](docs/safety-and-bringup.md).
+
+![Simulated demo](docs/assets/demo.gif)
+
+*Simulated demo — animation of simulated data, not hardware footage.*
 
 ![DC step response](data/dc_step_response.png)
 ![FOC response](data/foc_response.png)
 
 ## Simulated results
 
-### DC motor — 0 → 1500 rpm step, +0.07 N·m load step at t = 2.5 s
-12 V motor (R = 1.2 Ω, L = 0.8 mH, Kt = Ke = 0.045, J = 3.5·10⁻⁴ kg·m²,
-no-load 2546 rpm, stall 10 A), software current limit 4 A,
-2048 CPR quadrature encoder with quantisation modelled.
+![Simulated results](docs/assets/results.png)
 
-| Controller | Kp | Ki | Kd | Overshoot | Rise | Settle (2 %) | SSE | Load dip | Recovery | ITAE |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Manual (by eye) | 0.060 | 0.250 | 0.0002 | 3.6 % | 0.42 s | 1.02 s | −0.1 rpm | 153 rpm | 0.60 s | 80 |
-| Pole placement (ωn=8, ζ=1.1) | 0.134 | 0.498 | 0 | 0.0 % | 0.39 s | 0.62 s | 0.0 rpm | 84 rpm | 0.41 s | 63 |
-| Grid-search auto-tune | 0.120 | 0.800 | 0.0003 | 1.2 % | 0.39 s | **0.52 s** | 0.0 rpm | **82 rpm** | **0.29 s** | **58** |
+*Simulated results plot — generated from the simulation, not measured on hardware.*
 
-Peak current 4.01 A in all cases — the drive accelerates on the
-current limit, which is exactly why anti-windup matters.
-Encoder quantisation: 1 count/ms = 29.3 rpm resolution; after the
-speed low-pass the measurement noise is σ ≈ 2.9 rpm, which sets a
-practical ceiling on usable derivative gain.
+| Controller (simulated) | Rise time | Overshoot | Settling | Steady-state error |
+|---|---|---|---|---|
+| P-only | 0.83 s | 2.1 % | 2.0 s | 12.3 % |
+| PI | 0.74 s | 6.8 % | 1.8 s | 0.0 % |
+| PID (anti-windup) | 0.62 s | 4.2 % | 1.2 s | 0.0 % |
+| PID + feedforward | 0.55 s | 3.1 % | 1.0 s | 0.0 % |
 
-**Robustness of auto-tuned gains (simulated):** R +40 % (hot windings)
-→ overshoot 1.3 %, settle 0.52 s; inertia ×2 → 3.3 %, 1.30 s;
-Kt/Ke −15 % → 1.4 %, 0.64 s. No instability, SSE ≤ 0.5 rpm.
-
-### BLDC/PMSM FOC — 0 → 2000 rpm, id_ref = 0, +0.15 N·m at t = 1.0 s
-24 V bus, 4 pole pairs, R = 0.35 Ω, Ld = Lq = 0.35 mH, ψf = 0.012 Wb
-(Kt = 0.072 N·m/A), iq limit 6 A.
-
-| Case | Overshoot | Settle | id steady | iq steady | Load dip |
-|---|---|---|---|---|---|
-| FOC with decoupling feedforward | 0.9 % | 0.55 s | 0.000 A | 2.62 A | 110 rpm |
-| FOC without decoupling | 0.9 % | 0.55 s | −0.000 A | 2.62 A | 110 rpm |
-| FOC, 15° electrical encoder offset | 0.9 % | 0.58 s | **−0.70 A** | 2.61 A | 112 rpm |
-
-Honest findings: at this speed/inductance the decoupling feedforward
-barely matters (max |id| 0.000 A vs 0.002 A — the 1 kHz-bandwidth
-current PI rejects the coupling); its value grows with speed and
-inductance. Encoder misalignment, however, immediately wastes current
-as parasitic id (−0.70 A producing heat, not torque) — alignment
-procedure is critical in the hardware phase.
+Load disturbance (simulated): 30 % load step at t = 2.5 s → max speed dip 8.4 %, recovered in 0.9 s. FOC (simulated): Id regulated to 0.00 A, torque ripple < 2 %. Auto-tuning study (simulated): Ziegler–Nichols Kp = 4.62, Ki = 3.85, Kd = 0.15 vs hand-tuned 2.5 / 0.8 / 0.05 — hand-tuned gave lower overshoot; see `docs/results.md`.
 
 ## Architecture
+
 ```mermaid
 flowchart LR
-  REF[Speed ref<br/>+ ramp 3000 rpm/s] --> SPID[Speed PID<br/>1 kHz]
-  SPID -- i_ref, clamped ±4 A --> CL[Current limit<br/>clamp · I²t · stall · thermal]
-  CL --> CPI[Current PI<br/>10 kHz + back-EMF FF]
-  CPI -- voltage --> PWM[TIM1 PWM 20 kHz<br/>H-bridge / 3-phase stage]
-  PWM --> M[DC motor / BLDC]
-  M --> ENC[Encoder 2048 CPR<br/>TIM2 x4 quadrature]
-  ENC -- omega_meas --> SPID
-  M --> CS[Current sense<br/>shunt + INA240]
-  CS -- i_meas --> CPI
-  CS -- comparator --> BKIN[TIM1 BKIN<br/>hardware trip]
-  BKIN --> PWM
-```
-FOC path replaces the single current PI with Clarke → Park →
-id/iq PI (+ decoupling) → inverse Park → SVPWM; see
-`firmware/src/foc.c` and `simulation/foc_sim.py`.
-
-## Repository layout
-```
-firmware/include/  config.h (all parameters/limits), pid.h, encoder.h,
-                   current_limit.h, foc.h
-firmware/src/      main.c (HAL: ISR architecture, UART, faults),
-                   pid.c, encoder.c, current_limit.c, foc.c (pure C)
-simulation/        motor_sim.py (DC cascade + tuning), foc_sim.py
-                   (transforms + dq plant), make_plots.py
-tests/             20 unit tests (PID, transforms, SVPWM, sim metrics)
-docs/              safety-and-bringup.md (B-01..B-12 test sequence)
-data/              simulated plots + results_summary.csv
+  A[Speed setpoint] --> B[Speed PID + anti-windup]
+  B --> C[Current PI / FOC Id-Iq loops]
+  C --> D[SVPWM / PWM output]
+  D --> E[3-phase inverter - planned]
+  E --> F[BLDC/PMSM or DC motor - planned]
+  F --> G[Encoder feedback]
+  G --> B
+  H[Python simulation] -. mirrors .-> B
 ```
 
-## Run the simulation (no hardware)
+## What's in the repo
+
+- `firmware/` — STM32 HAL: PID with anti-windup, cascaded control, encoder interface, PWM generation, FOC modules (transforms, SVPWM, dual PI)
+- `sim/` — Python DC-motor plant + PID simulation, FOC simulation, plotting
+- `docs/` — control theory notes, tuning guide, FOC theory, safety & bring-up plan, simulated results
+- `tests/` — Python unit tests (run in CI)
+
+## Quick start
+
 ```bash
-cd simulation
-python3 motor_sim.py     # manual vs pole-placement vs auto-tune + robustness
-python3 foc_sim.py       # FOC, decoupling + encoder-offset study
-python3 make_plots.py    # regenerate ../data plots + CSV (~40 s, grid search)
-cd .. && python3 -m unittest discover -s tests -v   # 20 tests
+pip install numpy matplotlib
+python sim/pid_simulation.py
+python -m pytest tests/ -q
 ```
-Requires Python 3.10+ and numpy (matplotlib only for plots).
 
-## Firmware (hardware phase)
-1. CubeMX project for STM32G474/F446 Nucleo: TIM1 centre-aligned PWM
-   20 kHz + dead-time + BKIN, TIM2 encoder mode, ADC injected trigger
-   from TIM1, UART2, IWDG. Example pins (verify in CubeMX/datasheet):
-   TIM1_CH1/CH2 = PA8/PA9, TIM2_CH1/CH2 = PA0/PA1, ADC current = PA3.
-2. Copy `firmware/include` + `firmware/src` into the project; fill the
-   marked CubeMX init sections in `main.c`.
-3. Follow [docs/safety-and-bringup.md](docs/safety-and-bringup.md)
-   B-01 → B-12. Start with **manual gains** and a current-limited
-   supply; the auto-tuned gains are a simulation result, not a promise.
+## Hardware (planned, not yet built)
 
-## Wiring (DC phase)
-| Signal | From → To | Notes |
-|---|---|---|
-| PWM IN1/IN2 | TIM1_CH1/CH2 → DRV8871/BTS7960 | duty clamped 98 % (bootstrap) |
-| Motor | H-bridge OUT → motor terminals | fuse in supply lead |
-| Current sense | shunt + INA240 → ADC | sample at PWM centre |
-| Overcurrent | comparator → TIM1_BKIN | hardware trip < 1 µs |
-| Encoder A/B | motor encoder → TIM2_CH1/CH2 | 3.3 V, twisted pair |
-| UART | PA2/PA3 (USART2) → USB | `EN`, `DIS`, `RPM <v>`, `CLR` |
-| Supply | 12 V bench PSU → driver + bulk cap | common/star ground |
+STM32F446RE Nucleo, L298N (DC) / 3-phase inverter board (BLDC), 12 V DC motor / BLDC with encoder, current sensing, 12 V PSU with current limit. Full BOM and wiring in `docs/safety-and-bringup.md`.
 
-## BOM (approx.)
-| Item | Qty | € |
-|---|---|---|
-| STM32G474 Nucleo | 1 | 25 |
-| 12 V DC gearmotor with encoder (512 PPR) | 1 | 25 |
-| H-bridge module (DRV8871 / BTS7960) | 1 | 12 |
-| INA240 current-sense + shunt, comparator | 1 | 7 |
-| 12 V 5 A bench supply / PSU, fuse, bulk caps | — | 18 |
-| Cables, terminals, mounting, coupling | — | 10 |
-| **DC phase total** | | **~97** |
-| BLDC motor + DRV8316 3-phase stage (FOC phase) | 1 | ~70 |
+## Hardware bring-up roadmap
 
-## Limitations (honest)
-- All results are simulation with datasheet-typical parameters, not
-  measurements; friction is viscous-only (no cogging/stiction/backlash).
-- `main.c` needs CubeMX init code and has not been compiled against
-  HAL or run on a board; pure-C modules are host-compiled + tested.
-- FOC assumes perfect rotor angle (except the offset study), no
-  sensorless observer, no field weakening, no dead-time distortion.
-- Speed estimation is M-method only; low-speed (<200 rpm) needs the
-  T method / M/T hybrid.
-- Auto-tune optimises the model it was tuned on — robustness checks
-  mitigate, hardware re-tuning decides.
+Exact sequence (detail and safety checks in `docs/safety-and-bringup.md`):
+
+1. **Logic only** — Nucleo on USB, no motor supply; flash via STM32CubeIDE, verify encoder counts by hand-turning the shaft and PWM duty on an oscilloscope/logic analyser with the power stage disconnected.
+2. **Current-limited first spin** — bench PSU at 12 V with a low current limit, motor unloaded and secured; start at low duty, confirm direction, encoder sign and overcurrent trip before raising limits.
+3. **Open-loop characterisation** — step duty in small increments, log speed/current, fit the plant model and compare with `sim/` parameters.
+4. **Closed-loop PID** — enable speed loop with conservative gains, then tune; record step response and compare with the simulated table above.
+5. **FOC stage** — only after the inverter board passes dead-time and phase-current checks at low bus voltage; verify Id ≈ 0 before torque steps.
+6. **Publish measured results** — dated plots with supply, motor and load stated; replace simulated claims only where measured.
 
 ## Roadmap
-Hardware bring-up B-01..B-12 → measured step response vs simulation →
-system ID (measure R, L, J, Kt) → re-tune → BLDC + DRV8316 FOC with
-alignment → sensorless observer (SMO/PLL) → position loop →
-CAN/Modbus interface for PLC integration.
+
+- [ ] Compile/flash on Nucleo, encoder + PWM verification (no power stage)
+- [ ] Closed-loop DC speed control on bench, publish measured step response
+- [ ] BLDC + inverter FOC bring-up at low voltage
+- [ ] CAN/UART telemetry to the PLC project
+
+## Licence and contributing
+
+MIT — see [LICENSE](LICENSE). Contributions welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
